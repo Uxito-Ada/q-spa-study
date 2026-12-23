@@ -1,5 +1,5 @@
 # Video preference study
 
-Static GitHub Pages site. Votes stay in each browser until exported as JSON and sent to the researcher; this site does not collect or aggregate votes online. Use the download button before clearing browser data.
+GitHub Pages frontend. After four trials, submit the complete anonymous ballot to Web3Forms, which forwards it to the research mailbox after access-key setup. hCaptcha and a honeypot protect submissions. Local JSON download remains available as a fallback. The site does not publish live results.
 
 Videos have randomized left/right presentation and hidden method names. Static hosting cannot keep the pair structure secret from someone inspecting site files. The manuscript, method mapping, original source paths, and participant records are not included in this repository.
