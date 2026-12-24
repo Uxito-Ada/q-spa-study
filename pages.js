@@ -14,6 +14,7 @@
   const panel = document.createElement('div');
   panel.className = 'pages-export';
   panel.innerHTML = '<button id="export-votes" type="button">下载投票文件</button>';
+  panel.querySelector('button').title = '下载此浏览器保存的投票，包含本浏览器的历史轮次';
   document.querySelector('main').append(panel);
   document.querySelector('#consent .consent-copy p:last-child').textContent =
     '匿名结果将通过 Web3Forms 发送给研究者，用于学术研究。不填写姓名或邮箱；提交服务和验证码服务可能记录网络信息。可随时退出。';
