@@ -1,7 +1,7 @@
 // Static hosting adapter. Exports preserve pair IDs and randomized side assignments.
 (() => {
   const key = 'qspa-study-pages-v1';
-  let state, manifest, storageError, captchaToken = '', widget, sending = false;
+  let state, manifest, storageError, sending = false;
   try {
     state = JSON.parse(localStorage.getItem(key) || 'null');
     if (state && (!Array.isArray(state.ballots) || typeof state.id !== 'string')) {
@@ -17,7 +17,7 @@
   panel.querySelector('button').title = '下载此浏览器保存的投票，包含本浏览器的历史轮次';
   document.querySelector('main').append(panel);
   document.querySelector('#consent .consent-copy p:last-child').textContent =
-    '匿名结果将通过 Web3Forms 发送给研究者，用于学术研究。不填写姓名或邮箱；提交服务和验证码服务可能记录网络信息。可随时退出。';
+    '匿名结果将通过 Web3Forms 发送给研究者，用于学术研究。不填写姓名或邮箱；提交服务可能记录网络信息。可随时退出。';
   document.querySelector('#complete .lead').textContent =
     '点击下方按钮提交本轮结果。';
   const send = document.createElement('button');
@@ -28,9 +28,6 @@
   compatible.textContent = '换一种方式提交'; compatible.style.marginLeft = '12px';
   document.querySelector('#complete').insertBefore(compatible, document.querySelector('#again'));
   document.querySelector('#again').style.marginLeft = '12px';
-  const captcha = document.createElement('div');
-  captcha.id = 'submission-captcha'; captcha.style.margin = '18px 0';
-  document.querySelector('#complete').insertBefore(captcha, send);
   const honey = document.createElement('input');
   honey.type = 'checkbox'; honey.name = 'botcheck'; honey.tabIndex = -1;
   honey.autocomplete = 'off'; honey.style.display = 'none';
@@ -65,35 +62,10 @@
     }
     return manifest;
   }
-  async function loadCaptcha() {
-    const dataset = await data();
-    if (!dataset.delivery.access_key || state.session?.submitted) return;
-    function mount() {
-      if (widget !== undefined) return;
-      widget = window.hcaptcha.render(captcha, {
-        sitekey: dataset.delivery.hcaptcha_sitekey,
-        callback: token => { captchaToken = token; },
-        'expired-callback': () => { captchaToken = ''; },
-        'error-callback': () => { captchaToken = ''; }
-      });
-    }
-    if (window.hcaptcha) return mount();
-    if (document.querySelector('#captcha-script')) return;
-    window.studyCaptchaLoaded = mount;
-    const script = document.createElement('script');
-    script.id = 'captcha-script'; script.async = true;
-    script.src = 'https://js.hcaptcha.com/1/api.js?onload=studyCaptchaLoaded&render=explicit&recaptchacompat=off';
-    script.onerror = () => { document.querySelector('#error').textContent = '验证码加载失败，请重试或下载投票文件。'; };
-    document.head.append(script);
-  }
-  window.studyCompleted = () => loadCaptcha().catch(e => { document.querySelector('#error').textContent = e.message; });
   window.studyApi = async (path, body) => {
     if (storageError) throw storageError;
     const dataset = await data();
     if (path === '/api/session') {
-      captcha.hidden = false;
-      captchaToken = '';
-      if (window.hcaptcha && widget !== undefined) window.hcaptcha.reset(widget);
       document.querySelector('#complete .lead').textContent = '点击下方按钮提交本轮结果。';
       compatible.hidden = true;
       const plan = dataset.routes?.length ? shuffle(choose(dataset.routes))
@@ -154,7 +126,6 @@
       }
       if (sending || session.submitted) return;
       if (!dataset.delivery.access_key) throw Error('在线收票尚未开通，请先下载投票文件。');
-      if (!captchaToken) { await loadCaptcha(); throw Error('请先完成提交按钮上方的验证码。'); }
       if (honey.checked) throw Error('提交未通过验证。');
       const endpoint = new URL(dataset.delivery.endpoint);
       if (endpoint.href !== 'https://api.web3forms.com/submit') throw Error('收票地址配置异常。');
@@ -165,7 +136,7 @@
         study_version: dataset.version, session_id: session.id,
         number_of_votes: String(ballots.length),
         results_json: JSON.stringify({format: 'qspa-pages-v1', ballots}),
-        'h-captcha-response': captchaToken, botcheck: false
+        botcheck: false
       };
       sending = true; render();
       const controller = new AbortController();
@@ -178,16 +149,15 @@
         const response = await fetch(endpoint.href, {method: 'POST',
           body, signal: controller.signal});
         const result = await response.json();
-        if (!response.ok || result.success !== true) throw Error('提交服务未接收结果，请重试或下载投票文件。');
+        if (!response.ok || result.success !== true) {
+          if (/captcha/i.test(JSON.stringify(result))) throw Error('收票服务仍要求验证码，请联系研究者关闭后台的强制验证码；投票已保留。');
+          throw Error('提交服务未接收结果，请重试或下载投票文件。');
+        }
         save({...state, session: {...state.session, submitted: true}});
         document.querySelector('#complete .lead').textContent = '本轮结果已提交。感谢参与。';
         document.querySelector('#error').textContent = '';
-        captcha.hidden = true;
       } finally {
         clearTimeout(timeout); sending = false;
-        if (!state.session.submitted && window.hcaptcha && widget !== undefined) {
-          captchaToken = ''; window.hcaptcha.reset(widget);
-        }
         render();
       }
     } catch (e) {
@@ -202,7 +172,6 @@
       const dataset = await data(), session = state.session;
       const ballots = state.ballots.filter(b => b.session === session?.id);
       if (!session || ballots.length !== session.plan.length || session.seen.length !== session.plan.length) throw Error('请先完成本轮投票。');
-      if (!captchaToken) throw Error('请重新完成验证码。');
       if (honey.checked) throw Error('提交未通过验证。');
       const form = document.createElement('form');
       form.method = 'POST'; form.action = 'https://api.web3forms.com/submit';
@@ -210,7 +179,6 @@
         subject: `视频美学评估 | ${dataset.version} | ${session.id}`, from_name: 'Video Aesthetics Study',
         study_version: dataset.version, session_id: session.id, number_of_votes: String(ballots.length),
         results_json: JSON.stringify({format:'qspa-pages-v1', ballots}),
-        'h-captcha-response': captchaToken,
         redirect: `${location.origin}${location.pathname}?receipt=${encodeURIComponent(session.id)}`};
       for (const [name, value] of Object.entries(fields)) {
         const input = document.createElement('input'); input.type = 'hidden';
@@ -233,7 +201,6 @@
       document.querySelector('#complete').hidden = false;
       if (state.session.submitted) document.querySelector('#complete .lead').textContent = '本轮结果已提交。感谢参与。';
       document.querySelector('#progress').textContent = '投票完成';
-      window.studyCompleted();
   }
   render();
 })();
